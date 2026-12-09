@@ -8,7 +8,7 @@ From one idea (or none) to 10 finished episodes, fully automatic on Kaggle's fre
   6. edit    – ffmpeg cuts each episode with titles, voice and subtitles
 Every step is saved; when Kaggle's 12-hour session ends, the next run continues where it stopped.
 """
-import gc, glob, json, os, random, re, shutil, subprocess, sys, time, urllib.request
+import importlib, gc, glob, json, os, random, re, shutil, subprocess, sys, time, urllib.request
 import engine
 
 W = '/kaggle/working/season'
@@ -61,9 +61,27 @@ def status(stage, **kw):
 
 
 # ------------------------------------------------------------------ resume
-def restore():
-    """Bring back everything a previous run of this notebook produced."""
+def restore(resume=None):
+    """Bring back everything a previous run of this notebook produced.
+    Kaggle will not mount a notebook's own output, so the site passes signed download links instead."""
     os.makedirs(W, exist_ok=True)
+    got = 0
+    for f in resume or []:
+        name = str(f.get('fileName', ''))
+        if not name.startswith('season/') or '..' in name:
+            continue
+        dst = os.path.join(os.path.dirname(W), name)
+        if os.path.exists(dst):
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        for attempt in range(3):
+            try:
+                urllib.request.urlretrieve(f['url'], dst + '.part'); os.replace(dst + '.part', dst); got += 1
+                break
+            except Exception as e:
+                log(f'restore retry {name}: {e!r}'); time.sleep(3)
+    if resume:
+        log(f'restored {got} files from the previous run')
     for prev in glob.glob('/kaggle/input/**/season/status.json', recursive=True):
         src = os.path.dirname(prev)
         n = 0
@@ -359,22 +377,27 @@ def videos(script, req, shots, preset):
 # ------------------------------------------------------------------ 5. voices
 def voices(script, req, shots):
     status('voices', note='Recording narration and dialogue')
+    # Kokoro-82M through ONNX: same voices as the browser studio, installs cleanly on Kaggle's Python 3.13.
     try:
-        from kokoro import KPipeline
+        from kokoro_onnx import Kokoro
     except ImportError:
-        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'kokoro>=0.9', 'soundfile', 'misaki[en]'], check=True)
-        from kokoro import KPipeline
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'kokoro-onnx>=0.4', 'soundfile'], check=True)
+        importlib.invalidate_caches()
+        from kokoro_onnx import Kokoro
     import numpy as np, soundfile as sf
-    pipes = {}
+    mdir = f'{engine.BASE}/kokoro'
+    os.makedirs(mdir, exist_ok=True)
+    for f in ('kokoro-v1.0.onnx', 'voices-v1.0.bin'):
+        if not os.path.exists(f'{mdir}/{f}'):
+            urllib.request.urlretrieve(f'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/{f}', f'{mdir}/{f}.part')
+            os.replace(f'{mdir}/{f}.part', f'{mdir}/{f}')
+    tts = Kokoro(f'{mdir}/kokoro-v1.0.onnx', f'{mdir}/voices-v1.0.bin')
     def say(text, voice, dest):
         if os.path.exists(dest) or not clean(text):
             return
-        lang = 'b' if voice.startswith('b') else 'a'
-        if lang not in pipes:
-            pipes[lang] = KPipeline(lang_code=lang)
-        audio = [a for _, _, a in pipes[lang](clean(text), voice=voice, speed=0.95)]
+        audio, sr = tts.create(clean(text), voice=voice, speed=0.95, lang='en-gb' if voice.startswith('b') else 'en-us')
         os.makedirs(os.path.dirname(dest), exist_ok=True)
-        sf.write(dest, np.concatenate([np.asarray(a) for a in audio]), 24000)
+        sf.write(dest, np.asarray(audio), sr)
     cast = {}
     fi = mi = 0
     for c in script['bible']['characters']:
@@ -417,7 +440,7 @@ def edit(script, req, shots):
     for ep in b['episodes'][:req['episodes']]:
         dest = f"{W}/episodes/{slug(b['title'])}-E{ep['num']:02d}.mp4"
         eps = [s for s in shots if s['ep'] == ep['num'] and os.path.exists(f"{W}/clips/{s['code']}.mp4")]
-        if os.path.exists(dest) or len(eps) < max(3, req['shots'] // 2):
+        if os.path.exists(dest) or len(eps) < min(req['shots'], max(3, req['shots'] // 2)):
             if os.path.exists(dest): made.append(dest)
             continue
         status('editing', episode=ep['num'], note='Cutting the episodes')
@@ -481,7 +504,7 @@ def seed_of(code):
 
 def season(req):
     req = {'episodes': 10, 'shots': 10, 'aspect': '16:9', 'preset': 'fast', **(req or {})}
-    restore()
+    restore(req.pop('resume', None))
     jsave(f'{W}/request.json', req)
     status('starting', note='Preparing the studio on the GPU')
     try:
@@ -492,7 +515,10 @@ def season(req):
         shots = shot_list(script, req)
         status('planned', title=b['title'], total=len(shots))
         if cast_and_frames(script, req, shots) and videos(script, req, shots, req['preset']):
-            voices(script, req, shots)
+            try:
+                voices(script, req, shots)
+            except Exception as e:  # a voice failure must not cost the finished video
+                print('VOICES FAILED, editing without voice:', repr(e), flush=True)
             made = edit(script, req, shots)
             status('done', title=b['title'], episodes=[os.path.basename(x) for x in made], note='The season is ready')
         else:

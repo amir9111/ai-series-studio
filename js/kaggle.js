@@ -36,8 +36,13 @@ export async function whoami(token) {
   return j.username;
 }
 
-// Launch (or continue) a season notebook. `cont` mounts the previous run's output to resume.
+// Launch (or continue) a season notebook. On continue the previous run's files come along as signed links.
 export async function launch(token, user, slug, request, cont) {
+  if (cont) {
+    // Kaggle cannot mount a notebook's own output, so hand the new run signed links to the old files.
+    const { files } = await outputs(token, user, slug);
+    request = { ...request, resume: files.filter(f => /^season\//.test(f.fileName) && !/_writer|\.part$/.test(f.fileName)).map(f => ({ fileName: f.fileName, url: f.url })) };
+  }
   const tr = await fetch('kaggle/season_template.ipynb', { cache: 'no-cache' });
   if (!tr.ok) throw new Error('לא הצלחתי לטעון את קובץ המנוע מהאתר – רענן את העמוד ונסה שוב');
   const tpl = await tr.json();
@@ -49,7 +54,7 @@ export async function launch(token, user, slug, request, cont) {
   const j = await call(token, 'kernels.KernelsApiService', 'SaveKernel', {
     slug: `${user}/${slug}`, newTitle: slug, text: JSON.stringify(tpl), language: 'python', kernelType: 'notebook',
     isPrivate: true, enableGpu: true, enableInternet: true, machineShape: 'NvidiaTeslaT4',
-    kernelDataSources: cont ? [`${user}/${slug}`] : [], datasetDataSources: [], competitionDataSources: []
+    kernelDataSources: [], datasetDataSources: [], competitionDataSources: []
   });
   if (j.error) throw new Error(hebrew(j.error.message || String(j.error)));
   return j;
