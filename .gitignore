@@ -1,0 +1,3 @@
+vendor/core/
+*.zip
+__pycache__/

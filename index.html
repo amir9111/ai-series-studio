@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Series Studio</title>
+<meta name="description" content="סטודיו אישי להפקת סדרות AI קולנועיות עם דמויות עקביות – כתיבה, פרומפטים, קולות והרכבת פרקים בדפדפן, בחינם.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Rubik:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="clap" viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="15" width="32" height="20" rx="2"/><path d="M4 9l30-5 2 7-30 5z"/><path class="st" d="M10 8l4 6M18 7l4 6M26 5l4 6"/></svg>
+    <div>
+      <strong id="projTitle">Series Studio</strong>
+      <small id="saveState">נשמר במכשיר</small>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <a href="#series" data-v="series">סדרה</a>
+    <a href="#cast" data-v="cast">דמויות</a>
+    <a href="#places" data-v="places">מיקומים</a>
+    <a href="#episodes" data-v="episodes">פרקים</a>
+    <a href="#voices" data-v="voices">קולות</a>
+    <a href="#assemble" data-v="assemble">הרכבה</a>
+    <a href="#free" data-v="free">כלים חינמיים</a>
+    <a href="#settings" data-v="settings">הגדרות</a>
+  </nav>
+</header>
+<main id="view" class="view" aria-live="polite"><p class="muted pad">טוען את הסטודיו…</p></main>
+<div id="toast" class="toast" role="status"></div>
+<dialog id="dlg"><form method="dialog" id="dlgBody"></form></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
