@@ -49,3 +49,21 @@ nb = {'cells': cells, 'metadata': {'kernelspec': {'display_name': 'Python 3', 'l
 out = os.path.join(here, 'series_engine.ipynb')
 json.dump(nb, open(out, 'w'), indent=1)
 print('wrote', out)
+
+# ---- one-button season notebook (the studio fills in REQUEST and launches it through the Kaggle API)
+season_src = open(os.path.join(here, 'season.py')).read()
+season_cells = [
+    md("""
+# 🎬 Series Studio – Automatic Season
+Launched from the studio's **Create series** button. Writes, casts, films, voices and edits a full season on this free GPU.
+Progress and results are in `/kaggle/working/season`. If the session ends first, the studio continues from where it stopped.
+"""),
+    code("REQUEST = {}  # @@REQUEST@@"),
+    code("%%writefile engine.py\n" + engine),
+    code("%%writefile season.py\n" + season_src),
+    code("import importlib, engine, season\nimportlib.reload(engine); importlib.reload(season)\nseason.season(REQUEST)"),
+]
+snb = {'cells': season_cells, 'metadata': nb['metadata'], 'nbformat': 4, 'nbformat_minor': 5}
+sout = os.path.join(here, 'season_template.ipynb')
+json.dump(snb, open(sout, 'w'), indent=1)
+print('wrote', sout)

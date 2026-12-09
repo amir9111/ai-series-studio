@@ -65,9 +65,9 @@ function bind(root, target, after) {
 const opts = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${esc(k)}"${k === sel ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
 /* ---------- router ---------- */
-const views = { series: vSeries, cast: vCast, places: vPlaces, episodes: vEpisodes, voices: vVoices, assemble: vAssemble, free: vFree, settings: vSettings };
+const views = { auto: vAuto, series: vSeries, cast: vCast, places: vPlaces, episodes: vEpisodes, voices: vVoices, assemble: vAssemble, free: vFree, settings: vSettings };
 function route() {
-  const h = location.hash.slice(1) || 'series';
+  const h = location.hash.slice(1) || 'auto';
   let name = h, arg = '';
   if (h.startsWith('ep-')) { name = 'episodes'; arg = h.slice(3); }
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.v === name));
@@ -77,6 +77,141 @@ function route() {
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
+
+/* ---------- ONE-BUTTON SEASON ---------- */
+const STAGES = { queued: 'ממתין לכרטיס מסך פנוי בקאגל', running: 'בעבודה: כותב, מצייר, מצלם, מקליט ועורך', complete: 'הריצה הסתיימה', error: 'נעצר בשגיאה', cancel: 'בוטל' };
+let pollT = null;
+async function vAuto() {
+  const K = await import('./js/kaggle.js');
+  settings.kaggle ||= {}; settings.seasons ||= [];
+  const kg = settings.kaggle;
+  view.innerHTML = `
+  <div class="hero">
+    <div>
+      <h1>סדרה שלמה בלחיצה אחת</h1>
+      <p class="lead">כותבים רעיון בשורה – או משאירים ריק – ולוחצים. המערכת כותבת סדרה של 10 פרקים, יוצרת דמויות קבועות, מצלמת כל שוט, מקליטה קריינות וקולות ועורכת כל פרק. הכול רץ בחינם על כרטיס המסך של קאגל.</p>
+    </div>
+    <ol class="flow">
+      <li><span>תסריט: עונה, דמויות, מיקומים ו-10 פרקים</span></li>
+      <li><span>ליהוק: דיוקן קבוע לכל דמות</span></li>
+      <li><span>צילום: פריים פתיחה ווידאו לכל שוט, באותן פנים</span></li>
+      <li><span>סאונד: קריין וקולות באנגלית</span></li>
+      <li><span>עריכה: 10 פרקים מוכנים + כתוביות</span></li>
+    </ol>
+  </div>
+  <section class="card stack" id="kgBox"></section>
+  <section class="card stack" style="margin-top:14px">
+    <h2>סדרה חדשה</h2>
+    <div><label for="idea">הרעיון (באנגלית או בעברית, אפשר להשאיר ריק)</label><textarea id="idea" placeholder="למשל: a detective in 1940s Jerusalem hunts a thief who steals only clocks"></textarea></div>
+    <div class="f2"><div><label for="asp">פורמט</label><select id="asp"><option value="16:9">יוטיוב – רוחבי 16:9</option><option value="9:16">שורטס/טיקטוק – לאורך 9:16</option></select></div></div>
+    <div class="row"><button class="rec" id="go" style="font-size:18px;padding:12px 26px">🎬 צור סדרה – 10 פרקים</button><span class="muted" id="goSt"></span></div>
+    <p class="muted">עונה מלאה דורשת בערך יום של זמן כרטיס מסך (קאגל נותן כ-30 שעות בשבוע). אם הריצה נעצרת אחרי 12 שעות, המערכת ממשיכה מאיפה שעצרה כשהעמוד הזה פתוח, או בלחיצה על "המשך".</p>
+  </section>
+  <h2 style="margin-top:26px">הסדרות שלי</h2>
+  <div class="stack" id="seasons"></div>`;
+
+  const drawKg = () => {
+    const box = $('#kgBox');
+    if (kg.token && kg.user) {
+      box.innerHTML = `<div class="row"><span class="dot ok"></span><span>מחובר לקאגל בתור <strong class="ltr">${esc(kg.user)}</strong></span><span class="sp"></span><button class="ghost sm" id="kgOut">ניתוק</button></div>`;
+      $('#kgOut').onclick = () => { settings.kaggle = {}; save(); vAuto(); };
+      return;
+    }
+    box.innerHTML = `<h2>חיבור חד-פעמי לקאגל</h2>
+      <ol class="flow">
+        <li><span>פתח את <a href="https://www.kaggle.com/settings" target="_blank" rel="noopener">הגדרות קאגל</a> (חשבון עם טלפון מאומת).</span></li>
+        <li><span>באזור API לחץ "Create New Token" והעתק את המפתח.</span></li>
+        <li><span>הדבק כאן ולחץ חבר. המפתח נשמר רק במכשיר הזה.</span></li>
+      </ol>
+      <div class="row"><input id="tok" class="ltr" type="password" autocomplete="off" placeholder="KGAT_..." style="flex:1;min-width:220px"><button class="pri" id="tokGo">חבר</button></div>
+      <span class="muted" id="tokSt"></span>`;
+    $('#tokGo').onclick = async () => {
+      const t = $('#tok').value.trim(); if (!t) return;
+      $('#tokSt').textContent = 'בודק…';
+      try { const u = await K.whoami(t); settings.kaggle = { token: t, user: u }; save(); toast('מחובר לקאגל ✓'); vAuto(); }
+      catch (e) { $('#tokSt').textContent = 'שגיאה: ' + e.message; }
+    };
+  };
+  drawKg();
+
+  $('#go').onclick = async () => {
+    if (!(kg.token && kg.user)) { toast('קודם מתחברים לקאגל – שלב אחד, פעם אחת'); $('#kgBox').scrollIntoView({ behavior: 'smooth' }); return; }
+    const btn = $('#go'); btn.disabled = true; $('#goSt').textContent = 'שולח לקאגל…';
+    const slug = 'series-season-' + Date.now().toString(36);
+    const request = { idea: $('#idea').value.trim(), aspect: $('#asp').value, episodes: 10, shots: 10, preset: 'fast' };
+    try {
+      await K.launch(kg.token, kg.user, slug, request, false);
+      settings.seasons.unshift({ slug, idea: request.idea, aspect: request.aspect, created: Date.now(), runs: 1, state: 'queued', episodes: [] });
+      save(); toast('הסדרה בדרך! 🎬'); drawSeasons(); poll();
+      $('#goSt').textContent = '';
+    } catch (e) { $('#goSt').textContent = 'שגיאה: ' + e.message; }
+    btn.disabled = false;
+  };
+
+  const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} דק'` : `${Math.floor(m / 60)} שע' ${m % 60} דק'`; };
+  function drawSeasons() {
+    const box = $('#seasons'); if (!box) return;
+    if (!settings.seasons.length) { box.innerHTML = '<div class="empty">עוד אין סדרות. לחץ על הכפתור האדום 👆</div>'; return; }
+    box.innerHTML = '';
+    settings.seasons.forEach(s => {
+      const el = document.createElement('article'); el.className = 'card stack';
+      const st = s.state === 'complete' && s.done ? 'הסדרה מוכנה! 🎉' : s.state === 'complete' ? `הושלמו ${s.progress || 0} שוטים – ממשיך בריצה הבאה` : STAGES[s.state] || s.state;
+      el.innerHTML = `
+        <div class="row"><span class="dot ${s.done ? 'ok' : s.state === 'error' ? 'todo' : 'gen'}"></span><strong class="ltr">${esc(s.title || s.idea || 'סדרה חדשה')}</strong><span class="sp"></span><span class="pill">ריצה ${s.runs} · לפני ${ago(s.created)}</span></div>
+        <div>${esc(st)}${s.failure ? ` – <span class="muted ltr">${esc(s.failure)}</span>` : ''}</div>
+        <div class="row">
+          <button class="sm" data-r>רענן</button>
+          ${!s.done && ['complete', 'error', 'cancel'].includes(s.state) ? '<button class="sm rec" data-c>המשך מאיפה שעצר</button>' : ''}
+          <a class="btn sm" href="https://www.kaggle.com/code/${esc(kg.user)}/${esc(s.slug)}" target="_blank" rel="noopener">פתח בקאגל</a>
+          <span class="sp"></span><button class="ghost sm" data-x>הסר מהרשימה</button>
+        </div>
+        ${s.log ? `<details><summary>יומן הריצה האחרונה</summary><div class="log">${esc(s.log)}</div></details>` : ''}
+        <div class="grid" data-eps></div>`;
+      const eps = el.querySelector('[data-eps]');
+      (s.episodes || []).forEach(e => {
+        const c = document.createElement('div'); c.className = 'stack';
+        c.innerHTML = `<video controls playsinline preload="none"></video><div class="row"><strong class="ltr">${esc(e.name.replace(/\.mp4$/, ''))}</strong><span class="sp"></span><a class="btn sm" target="_blank" rel="noopener">הורדה</a>${e.srt ? '<a class="btn sm ghost" target="_blank" rel="noopener" data-srt>כתוביות</a>' : ''}</div>`;
+        c.querySelector('video').src = e.url; c.querySelector('a').href = e.url;
+        if (e.srt) c.querySelector('[data-srt]').href = e.srt;
+        eps.append(c);
+      });
+      el.querySelector('[data-r]').onclick = () => refresh(s, true);
+      const cb = el.querySelector('[data-c]'); if (cb) cb.onclick = () => resume(s);
+      el.querySelector('[data-x]').onclick = async () => { if (await confirmDlg('להסיר את הסדרה מהרשימה? (בקאגל היא נשארת)')) { settings.seasons = settings.seasons.filter(x => x !== s); save(); drawSeasons(); } };
+      box.append(el);
+    });
+  }
+  async function resume(s) {
+    try { await K.launch(kg.token, kg.user, s.slug, { idea: s.idea, aspect: s.aspect, episodes: 10, shots: 10, preset: 'fast' }, true); s.runs++; s.state = 'queued'; s.failure = ''; save(); drawSeasons(); toast('ממשיך ▶'); }
+    catch (e) { toast('שגיאה: ' + e.message); }
+  }
+  async function refresh(s, manual) {
+    try {
+      const st = await K.status(kg.token, kg.user, s.slug);
+      s.state = st.state; s.failure = st.failure;
+      if (['complete', 'error', 'cancel'].includes(st.state)) {
+        const { files, log } = await K.outputs(kg.token, kg.user, s.slug);
+        const vids = files.filter(f => /season\/episodes\/.+\.mp4$/.test(f.fileName));
+        s.episodes = vids.map(f => ({ name: f.fileName.split('/').pop(), url: f.url, srt: (files.find(x => x.fileName === f.fileName.replace(/\.mp4$/, '.srt')) || {}).url }))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        s.progress = files.filter(f => /season\/clips\/.+\.mp4$/.test(f.fileName)).length;
+        s.done = s.episodes.length >= 10;
+        const stf = files.find(f => /season\/status\.json$/.test(f.fileName));
+        if (stf) { try { const j = await K.readJSON(stf.url); s.title = j.title || s.title; if (j.stage === 'done') s.done = true; if (j.error) s.failure = j.error.slice(0, 300); } catch (e) {} }
+        try { const L = JSON.parse(log); s.log = L.map(x => x.data || '').join('').split('\n').filter(Boolean).slice(-40).join('\n'); } catch (e) { s.log = String(log || '').slice(-4000); }
+        // Ran out of session time with work left: continue automatically (at most 4 runs per season).
+        if (!s.done && st.state === 'complete' && s.runs < 4 && !manual) await resume(s);
+      }
+      save(); drawSeasons();
+    } catch (e) { if (manual) toast('שגיאה: ' + e.message); }
+  }
+  function poll() {
+    clearInterval(pollT);
+    const tick = () => { if (location.hash && location.hash !== '#auto') return; settings.seasons.filter(s => !s.done && !['error', 'cancel'].includes(s.state)).forEach(s => refresh(s, false)); };
+    tick(); pollT = setInterval(tick, 90000);
+  }
+  drawSeasons(); if (kg.token) poll();
+}
 
 /* ---------- SERIES ---------- */
 function vSeries() {

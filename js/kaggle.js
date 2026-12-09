@@ -1,0 +1,59 @@
+// Direct browser → Kaggle API (CORS is allowed for this site). The token stays on this device.
+const API = 'https://api.kaggle.com/v1/';
+
+async function call(token, service, method, body) {
+  const r = await fetch(`${API}${service}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body || {})
+  });
+  const txt = await r.text();
+  let j = {}; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) throw new Error(j.message || j.error || `Kaggle ${r.status}: ${txt.slice(0, 160)}`);
+  return j;
+}
+
+export async function whoami(token) {
+  const j = await call(token, 'security.OAuthService', 'IntrospectToken', { token });
+  if (!j.active || !j.username) throw new Error('המפתח לא תקין או שפג תוקפו');
+  return j.username;
+}
+
+// Launch (or continue) a season notebook. `cont` mounts the previous run's output to resume.
+export async function launch(token, user, slug, request, cont) {
+  const tpl = await (await fetch('kaggle/season_template.ipynb', { cache: 'no-cache' })).json();
+  for (const c of tpl.cells) {
+    const src = Array.isArray(c.source) ? c.source.join('') : c.source;
+    c.source = src.includes('@@REQUEST@@') ? `REQUEST = ${JSON.stringify(request)}` : src;
+    if (c.cell_type === 'code') c.outputs = [];
+  }
+  const j = await call(token, 'kernels.KernelsApiService', 'SaveKernel', {
+    slug: `${user}/${slug}`, newTitle: slug, text: JSON.stringify(tpl), language: 'python', kernelType: 'notebook',
+    isPrivate: true, enableGpu: true, enableInternet: true, machineShape: 'NvidiaTeslaT4',
+    kernelDataSources: cont ? [`${user}/${slug}`] : [], datasetDataSources: [], competitionDataSources: []
+  });
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+
+export async function status(token, user, slug) {
+  const j = await call(token, 'kernels.KernelsApiService', 'GetKernelSessionStatus', { userName: user, kernelSlug: slug });
+  const s = String(j.status || '').toUpperCase();
+  const state = /COMPLETE/.test(s) ? 'complete' : /ERROR/.test(s) ? 'error' : /CANCEL/.test(s) ? 'cancel' : /RUNNING/.test(s) ? 'running' : 'queued';
+  return { state, raw: j.status, failure: j.failureMessage || '' };
+}
+
+export async function outputs(token, user, slug) {
+  let files = [], pageToken = '', log = '';
+  for (let i = 0; i < 20; i++) {
+    const j = await call(token, 'kernels.KernelsApiService', 'ListKernelSessionOutput', { userName: user, kernelSlug: slug, pageSize: 200, pageToken });
+    files = files.concat(j.files || []); log = log || j.log || '';
+    if (!j.nextPageToken) break; pageToken = j.nextPageToken;
+  }
+  return { files, log };
+}
+
+export async function readJSON(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error('read failed');
+  return r.json();
+}
