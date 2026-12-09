@@ -2,15 +2,32 @@
 const API = 'https://api.kaggle.com/v1/';
 
 async function call(token, service, method, body) {
-  const r = await fetch(`${API}${service}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(body || {})
-  });
+  let r, last;
+  // Mobile networks drop requests now and then: retry network failures before giving up.
+  for (let i = 0; i < 4; i++) {
+    try {
+      r = await fetch(`${API}${service}/${method}`, {
+        method: 'POST', mode: 'cors', credentials: 'omit', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token.trim()}` },
+        body: JSON.stringify(body || {})
+      });
+      break;
+    } catch (e) { last = e; await new Promise(ok => setTimeout(ok, 1500 * (i + 1))); }
+  }
+  if (!r) throw new Error('אין חיבור לשרת של קאגל (' + (last && last.message) + '). בדוק אינטרנט ונסה שוב, או נסה מדפדפן כרום.');
   const txt = await r.text();
   let j = {}; try { j = JSON.parse(txt); } catch (e) {}
-  if (!r.ok) throw new Error(j.message || j.error || `Kaggle ${r.status}: ${txt.slice(0, 160)}`);
+  const msg = j.error && (j.error.message || j.error) || j.message;
+  if (!r.ok) throw new Error(hebrew(typeof msg === 'string' ? msg : `Kaggle ${r.status}: ${txt.slice(0, 160)}`));
   return j;
+}
+
+function hebrew(m) {
+  if (/batch GPU session count/i.test(m)) return 'כבר רצות 2 ריצות על כרטיס מסך בחשבון הקאגל (זה המקסימום). מחכים שאחת תסתיים ואז לוחצים שוב.';
+  if (/quota|exceeded/i.test(m)) return 'נגמרה מכסת כרטיס המסך השבועית בקאגל (מתחדשת כל שבת). ' + m;
+  if (/phone|verif/i.test(m)) return 'צריך לאמת טלפון בחשבון הקאגל (kaggle.com/settings). ' + m;
+  if (/unauth|401|403|permission/i.test(m)) return 'קאגל לא קיבל את המפתח – התנתק וחבר מפתח חדש. ' + m;
+  return m;
 }
 
 export async function whoami(token) {
@@ -21,7 +38,9 @@ export async function whoami(token) {
 
 // Launch (or continue) a season notebook. `cont` mounts the previous run's output to resume.
 export async function launch(token, user, slug, request, cont) {
-  const tpl = await (await fetch('kaggle/season_template.ipynb', { cache: 'no-cache' })).json();
+  const tr = await fetch('kaggle/season_template.ipynb', { cache: 'no-cache' });
+  if (!tr.ok) throw new Error('לא הצלחתי לטעון את קובץ המנוע מהאתר – רענן את העמוד ונסה שוב');
+  const tpl = await tr.json();
   for (const c of tpl.cells) {
     const src = Array.isArray(c.source) ? c.source.join('') : c.source;
     c.source = src.includes('@@REQUEST@@') ? `REQUEST = ${JSON.stringify(request)}` : src;
@@ -32,7 +51,7 @@ export async function launch(token, user, slug, request, cont) {
     isPrivate: true, enableGpu: true, enableInternet: true, machineShape: 'NvidiaTeslaT4',
     kernelDataSources: cont ? [`${user}/${slug}`] : [], datasetDataSources: [], competitionDataSources: []
   });
-  if (j.error) throw new Error(j.error);
+  if (j.error) throw new Error(hebrew(j.error.message || String(j.error)));
   return j;
 }
 
