@@ -105,7 +105,7 @@ async function vAuto() {
     <div><label for="idea">הרעיון (באנגלית או בעברית, אפשר להשאיר ריק)</label><textarea id="idea" placeholder="למשל: a detective in 1940s Jerusalem hunts a thief who steals only clocks"></textarea></div>
     <div class="f2"><div><label for="asp">פורמט</label><select id="asp"><option value="16:9">יוטיוב – רוחבי 16:9</option><option value="9:16">שורטס/טיקטוק – לאורך 9:16</option></select></div></div>
     <div class="row"><button class="rec" id="go" style="font-size:18px;padding:12px 26px">🎬 צור סדרה – 10 פרקים</button><span class="muted" id="goSt"></span></div>
-    <p class="muted">עונה מלאה דורשת בערך יום של זמן כרטיס מסך (קאגל נותן כ-30 שעות בשבוע). אם הריצה נעצרת אחרי 12 שעות, המערכת ממשיכה מאיפה שעצרה כשהעמוד הזה פתוח, או בלחיצה על "המשך".</p>
+    <p class="muted">כל שוט לוקח כ-20 דקות על כרטיס המסך, ולכן עונה (10 פרקים × 6 שוטים) דורשת כ-22 שעות מתוך 30 השעות שקאגל נותן בחינם כל שבוע. אם הריצה נעצרת אחרי 12 שעות, המערכת ממשיכה מאיפה שעצרה כשהעמוד הזה פתוח, או בלחיצה על "המשך".</p>
   </section>
   <h2 style="margin-top:26px">הסדרות שלי</h2>
   <div class="stack" id="seasons"></div>`;
@@ -138,7 +138,7 @@ async function vAuto() {
     if (!(kg.token && kg.user)) { toast('קודם מתחברים לקאגל – שלב אחד, פעם אחת'); $('#kgBox').scrollIntoView({ behavior: 'smooth' }); return; }
     const btn = $('#go'); btn.disabled = true; $('#goSt').textContent = 'שולח לקאגל…';
     const slug = 'series-season-' + Date.now().toString(36);
-    const request = { idea: $('#idea').value.trim(), aspect: $('#asp').value, episodes: 10, shots: 10, preset: 'fast' };
+    const request = { idea: $('#idea').value.trim(), aspect: $('#asp').value, episodes: 10, shots: 6, preset: 'fast' };
     try {
       await K.launch(kg.token, kg.user, slug, request, false);
       settings.seasons.unshift({ slug, idea: request.idea, aspect: request.aspect, created: Date.now(), runs: 1, state: 'queued', episodes: [] });
@@ -182,7 +182,7 @@ async function vAuto() {
     });
   }
   async function resume(s) {
-    try { await K.launch(kg.token, kg.user, s.slug, { idea: s.idea, aspect: s.aspect, episodes: 10, shots: 10, preset: 'fast' }, true); s.runs++; s.state = 'queued'; s.failure = ''; save(); drawSeasons(); toast('ממשיך ▶'); }
+    try { await K.launch(kg.token, kg.user, s.slug, { idea: s.idea, aspect: s.aspect, episodes: 10, shots: 6, preset: 'fast' }, true); s.runs++; s.state = 'queued'; s.failure = ''; save(); drawSeasons(); toast('ממשיך ▶'); }
     catch (e) { toast('שגיאה: ' + e.message); }
   }
   async function refresh(s, manual) {
